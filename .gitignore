@@ -1,0 +1,23 @@
+# deps & builds
+node_modules/
+dist/
+build/
+
+# secrets & env (NEVER commit) — .env.example is kept as a template
+.env
+.env.local
+.env.production
+.env.*.local
+
+# keys, archives, logs
+*.pem
+*.tgz
+*.log
+npm-install.log
+concurrently-install.log
+vite.log
+bff.log
+
+# misc
+.DS_Store
+Thumbs.db
