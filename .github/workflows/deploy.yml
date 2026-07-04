@@ -1,0 +1,41 @@
+name: Deploy Portal to EC2
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}          # allow manual runs from the Actions tab
+
+concurrency:
+  group: deploy-portal           # never run two portal deploys at once
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.EC2_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Package (exclude secrets, deps, builds)
+        run: tar czf portal-ci.tgz --exclude=node_modules --exclude=dist --exclude='.env*' --exclude='.git' -C . .
+
+      - name: Upload + build + restart on EC2 (only portal-api)
+        run: |
+          SSHK="ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=accept-new"
+          scp -i ~/.ssh/id_deploy portal-ci.tgz "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}:/home/ubuntu/portal-ci.tgz"
+          $SSHK "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}" '
+            set -e
+            tar xzf /home/ubuntu/portal-ci.tgz -C /home/ubuntu/mhs-portal/portal
+            rm -f /home/ubuntu/portal-ci.tgz
+            cd /home/ubuntu/mhs-portal/portal
+            ( cd frontend && npm ci && npm run build )
+            ( cd backend  && npm ci )
+            pm2 restart portal-api --update-env
+            echo "portal-api restarted:"; pm2 describe portal-api | grep -E "status|restart time" || true
+          '
